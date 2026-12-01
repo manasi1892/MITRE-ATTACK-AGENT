@@ -1,0 +1,258 @@
+# ATT&CK Research and Analysis Agent
+
+A portfolio MVP for analyzing Windows Sysmon logs and mapping suspicious
+activity to MITRE ATT&CK with event-level evidence citations. Parsing,
+normalization, and pre-filtering are deterministic; the optional LLM step is
+limited to choosing and explaining mappings for pre-filtered findings.
+
+New to the codebase? Start with the beginner-friendly
+[Project Guide](docs/PROJECT_GUIDE.md), which explains the end-to-end flow,
+LLM calls, and the responsibility of each source file.
+
+## Architecture
+
+```text
+Sysmon JSON / JSONL / EVTX
+          |
+          v
+  Deterministic ingest ------> normalized Event records
+          |
+          v
+  TOML heuristic detection --> suspicious process clusters
+          |
+          +------------------------------+
+          |                              |
+          v                              v
+  Local ATT&CK STIX             ChromaDB retrieval
+  technique catalog             (candidate techniques)
+          |                              |
+          +---------------+--------------+
+                          v
+              Groq mapping (optional)
+              JSON response validated by Pydantic
+                          |
+                          v
+              Local ID / evidence verification
+                          |
+             +------------+------------+
+             v                         v
+    findings JSON report       token-count JSONL log
+
+Labeled JSONL manifest --> evaluation runner --> Markdown metrics
+```
+
+## Status and limitations
+
+The end-to-end code, tests, and CLI are implemented. The supplied local sample
+contains 17 Sysmon JSON events and is useful for parser/detector smoke tests,
+but it has no analyst-provided ground-truth labels. **Evaluation performance
+is therefore not measured**, and the required benchmark of at least 10 labeled
+samples remains outstanding. Do not use the detector's own candidates as
+evaluation labels.
+
+No EVTX sample was provided, so EVTX parsing has not been validated against a
+real Sysmon EVTX file. The provided ATT&CK STIX bundle has no technique
+`x_mitre_detection` text; the project does not fabricate detection guidance.
+The 14 heuristic rules are a small prototype set, not a complete detection
+engine.
+
+## Requirements and setup
+
+- Python 3.11+
+- Groq API key for LLM analysis (not required in deterministic-only mode)
+
+```sh
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
+```
+
+Create a Groq API key in the [GroqCloud
+Console](https://console.groq.com/keys), then set it in your shell or
+environment manager:
+
+```sh
+export GROQ_API_KEY='your-key-here'
+```
+
+`.env.example` is a reference file; the application does not load `.env`
+automatically. Never commit API keys.
+
+Obtain the official Enterprise ATT&CK STIX bundle from the
+[MITRE ATT&CK STIX data repository](https://github.com/mitre-attack/attack-stix-data)
+and save it as `data/attack/enterprise-attack.json`. Build or refresh the local
+index with:
+
+```sh
+python -m attack_agent.knowledge
+```
+
+The knowledge layer extracts active Enterprise techniques, tactics,
+descriptions, platforms, URLs, and detection text when present. ChromaDB stores
+embeddings locally using its default ONNX MiniLM embedding function; its model
+may download the first time the index is built. The index is recreated if the
+source STIX file or embedding identity changes.
+
+## Analyze a log
+
+```sh
+attack-agent analyze data/sample/sysmon_sample.json --output findings.json
+```
+
+The default mode retrieves candidates from the local ATT&CK index and sends
+each suspicious cluster plus its candidate techniques to the configured Groq
+model. Configure the key and model with `GROQ_API_KEY` and `GROQ_MODEL`. The
+Groq chat-completions API is requested in JSON mode; Pydantic validates the
+response and the agent retries once if it is malformed or fails verification.
+If Groq reports that a model is not found or unavailable, use an active model ID
+from the [Groq model list](https://console.groq.com/docs/models), then set it
+before running the command, for example:
+
+```sh
+export GROQ_MODEL='model-id-from-your-Groq-console'
+```
+
+For a readable terminal report instead of JSON:
+
+```sh
+attack-agent analyze data/sample/sysmon_sample.json --format text --output -
+```
+
+Save the text report to a file by changing `--output -` to a path such as
+`--output findings.txt`. JSON remains the default format; set `--format json`
+explicitly when desired. Both formats include summaries, mappings, evidence,
+verification status, and recommendations.
+
+For a local, no-network smoke test that returns explicitly unverified heuristic
+candidates:
+
+```sh
+attack-agent analyze data/sample/sysmon_sample.json \
+  --deterministic-only \
+  --output findings.json
+```
+
+Supported input formats are Sysmon JSON, JSON Lines (`.jsonl` / `.ndjson`), and
+EVTX (`.evtx`).
+
+Reports include each finding, candidate/retrieved techniques, ATT&CK tactic and
+URL metadata, confidence, rationale, evidence event UIDs, verification status
+and warnings, recommended next steps, and aggregate input/output token counts.
+Deterministic-only mode marks mappings as unreviewed candidates and does not
+claim they are confirmed ATT&CK mappings.
+
+Example report shape (values abbreviated; deterministic-only mappings remain
+unverified):
+
+```json
+{
+  "input_format": "json",
+  "analysis_mode": "deterministic_only",
+  "events_analyzed": 17,
+  "findings": [
+    {
+      "assessment": "deterministic_candidates_only",
+      "mappings": [
+        {
+          "technique_id": "T1059.001",
+          "confidence": "low",
+          "evidence_event_uids": ["sysmon_sample.json:1007"],
+          "verification_status": "heuristic_candidate_unreviewed"
+        }
+      ]
+    }
+  ],
+  "token_usage": {"input_tokens": 0, "output_tokens": 0}
+}
+```
+
+The sample output is a smoke-test shape, not an analyst-confirmed mapping or
+evaluation result.
+
+## Evaluation
+
+Provide one JSON object per line in a manifest. Paths are relative to the
+manifest, and each sample must have analyst-assigned ATT&CK labels:
+
+```jsonl
+{"file":"logs/incident-001.json","expected_techniques":["T1059.001"]}
+{"file":"logs/incident-002.json","expected_techniques":["T1053.005","T1059.001"]}
+```
+
+Run the evaluation against the LLM pipeline or the heuristic-only baseline:
+
+```sh
+attack-agent evaluate --manifest data/eval/labels.jsonl --output eval-results.md
+attack-agent evaluate --manifest data/eval/labels.jsonl \
+  --deterministic-only --output eval-results-heuristic.md
+```
+
+The report includes multilabel micro precision/recall/F1, exact-match
+accuracy, and per-technique TP/FP/FN/TN, precision, recall, and accuracy.
+Runs with fewer than 10 samples are explicitly flagged; evaluation does not
+create or infer labels.
+
+| Evaluation status | Labeled samples | Precision | Recall | Exact-match accuracy |
+|---|---:|---:|---:|---:|
+| Not measured (no labeled samples supplied) | 0 | — | — | — |
+
+Keep evaluation data under `data/`; sample logs and the local ATT&CK data are
+excluded from git by `.gitignore`.
+
+## Data handling and cost
+
+Sysmon events are parsed and pre-filtered locally. In the default LLM mode,
+sanitized evidence for suspicious clusters and retrieved ATT&CK candidates are
+sent to Groq. Hostnames, usernames, IP address fields, hashes, exact timestamps,
+original event UIDs, record IDs, process GUIDs, and network fields are omitted.
+Temporary event aliases are used in the prompt and translated back locally.
+Process paths are reduced to executable names; command-line and selected event
+text is scrubbed for known host/account identifiers, profile names, emails,
+IP-like strings, SIDs, and common password/token/secret arguments. This is
+best-effort redaction, not a guarantee for arbitrary text, so only send logs
+you are allowed to share with the configured provider.
+The ATT&CK index is local, and analysis does not send logs to other external
+services. Deterministic-only mode makes no model request.
+
+Each model response attempt is appended to `data/usage.jsonl` by default. The
+log contains model name, timestamps, attempt number, token counts, run ID, and
+a one-way pseudonymous finding reference; it does not contain prompts or raw
+events. Configure the destination with `USAGE_LOG_PATH` or `--usage-log`.
+
+## Package layout
+
+```text
+src/attack_agent/
+├── agent/       # RAG-assisted technique selection and JSON validation
+├── detect/      # Deterministic rules in TOML and grouping engine
+├── eval/        # Labeled manifest and metrics
+├── ingest/      # Sysmon JSON, JSONL, and EVTX parsing
+├── knowledge/   # ATT&CK STIX extraction and ChromaDB retrieval
+├── verify/      # Technique ID and evidence-citation checks
+├── cli.py       # analyze and evaluate commands
+├── pipeline.py  # end-to-end orchestration
+├── reporting.py # human-readable text reports
+├── schemas.py   # Pydantic data contracts
+└── usage.py     # privacy-conscious token usage logging
+tests/
+├── integration/
+└── unit/
+```
+
+## Configuration
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `GROQ_API_KEY` | API credential; required for LLM analysis | unset |
+| `GROQ_MODEL` | Configurable Groq model ID | `llama-3.3-70b-versatile` |
+| `ATTACK_STIX_PATH` | Local Enterprise ATT&CK STIX JSON path | `data/attack/enterprise-attack.json` |
+| `CHROMA_PATH` | Local persistent vector-store directory | `data/chroma` |
+| `USAGE_LOG_PATH` | Append-only model token usage log | `data/usage.jsonl` |
+
+## Development checks
+
+```sh
+pytest
+ruff check .
+ruff format --check .
+```

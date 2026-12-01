@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "attack-agent"
+version = "0.1.0"
+description = "A research and analysis agent for Windows Sysmon logs"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "chromadb>=0.5,<2",
+    "groq>=0.11,<1",
+    "pydantic>=2.7,<3",
+    "python-evtx>=0.7,<1",
+]
+
+[project.scripts]
+attack-agent = "attack_agent.cli:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8,<9",
+    "ruff>=0.6,<1",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["attack_agent*"]
+
+[tool.setuptools.package-data]
+attack_agent = ["detect/*.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"

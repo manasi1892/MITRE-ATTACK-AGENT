@@ -1,0 +1,158 @@
+[[rules]]
+rule_id = "sysmon-powershell-encoded-command"
+title = "PowerShell with encoded command"
+severity = "medium"
+description = "PowerShell was launched with an encoded-command switch."
+event_ids = [1]
+technique_ids = ["T1059.001"]
+process_names = ["powershell.exe", "pwsh.exe"]
+command_line_regex = ['(?i)(?:^|\s)-(?:enc|encodedcommand)(?:\s|$)']
+
+[[rules]]
+rule_id = "sysmon-office-spawns-interpreter"
+title = "Office application spawns a script interpreter"
+severity = "high"
+description = "An Office application directly launched a command or script interpreter."
+event_ids = [1]
+technique_ids = ["T1059.001"]
+parent_process_names = [
+    "winword.exe",
+    "excel.exe",
+    "powerpnt.exe",
+    "outlook.exe",
+    "onenote.exe",
+    "msaccess.exe",
+]
+process_names = [
+    "cmd.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "wscript.exe",
+    "cscript.exe",
+    "mshta.exe",
+    "rundll32.exe",
+    "regsvr32.exe",
+]
+
+[[rules]]
+rule_id = "sysmon-powershell-download-cradle"
+title = "PowerShell uses a web download primitive"
+severity = "high"
+description = "PowerShell command text contains a web download or remote-content execution primitive."
+event_ids = [1]
+technique_ids = ["T1059.001", "T1105"]
+process_names = ["powershell.exe", "pwsh.exe"]
+command_line_any = [
+    "downloadstring",
+    "downloadfile",
+    "invoke-webrequest",
+    " iwr ",
+    "start-bitstransfer",
+]
+
+[[rules]]
+rule_id = "sysmon-mshta-remote-url"
+title = "MSHTA command references a remote URL"
+severity = "high"
+description = "MSHTA was launched with an HTTP or HTTPS URL on its command line."
+event_ids = [1]
+technique_ids = ["T1218.005"]
+process_names = ["mshta.exe"]
+command_line_any = ["http://", "https://"]
+
+[[rules]]
+rule_id = "sysmon-rundll32-javascript"
+title = "Rundll32 uses a JavaScript protocol handler"
+severity = "medium"
+description = "Rundll32 command text contains a JavaScript protocol handler."
+event_ids = [1]
+technique_ids = ["T1218.011"]
+process_names = ["rundll32.exe"]
+command_line_any = ["javascript:"]
+
+[[rules]]
+rule_id = "sysmon-schtasks-create"
+title = "Scheduled task creation with schtasks"
+severity = "medium"
+description = "Schtasks was launched with the task creation option."
+event_ids = [1]
+technique_ids = ["T1053.005"]
+process_names = ["schtasks.exe"]
+command_line_regex = ['(?i)(?:^|\s)/create(?:\s|$)']
+
+[[rules]]
+rule_id = "sysmon-registry-run-key"
+title = "Registry Run key value set"
+severity = "medium"
+description = "A process set a value under a user or machine Run/RunOnce autorun key."
+event_ids = [13]
+technique_ids = ["T1547.001"]
+raw_fields_contain = { TargetObject = ["\\software\\microsoft\\windows\\currentversion\\run\\", "\\software\\microsoft\\windows\\currentversion\\runonce\\"] }
+
+[[rules]]
+rule_id = "sysmon-lsass-process-access"
+title = "Process accessed LSASS"
+severity = "high"
+description = "A process-access event identifies LSASS as the target process."
+event_ids = [10]
+technique_ids = ["T1003.001"]
+raw_fields_contain = { TargetImage = ["\\lsass.exe"] }
+
+[[rules]]
+rule_id = "sysmon-certutil-decode"
+title = "Certutil used for file decoding"
+severity = "medium"
+description = "Certutil was launched with a file-decoding option."
+event_ids = [1]
+technique_ids = ["T1140"]
+process_names = ["certutil.exe"]
+command_line_any = ["-decode", "-decodehex"]
+
+[[rules]]
+rule_id = "sysmon-regsvr32-remote-script"
+title = "Regsvr32 loads a remote scriptlet"
+severity = "high"
+description = "Regsvr32 command references a scriptlet handler and an installation URL."
+event_ids = [1]
+technique_ids = ["T1218.010"]
+process_names = ["regsvr32.exe"]
+command_line_all = ["/i:", "scrobj.dll"]
+
+[[rules]]
+rule_id = "sysmon-bitsadmin-transfer"
+title = "Bitsadmin creates or modifies a transfer job"
+severity = "medium"
+description = "Bitsadmin command text contains a transfer or add-file operation."
+event_ids = [1]
+technique_ids = ["T1197"]
+process_names = ["bitsadmin.exe"]
+command_line_any = ["/transfer", "/addfile"]
+
+[[rules]]
+rule_id = "sysmon-wmic-process-create"
+title = "WMIC requests process creation"
+severity = "medium"
+description = "WMIC command text invokes the process creation method."
+event_ids = [1]
+technique_ids = ["T1047"]
+process_names = ["wmic.exe"]
+command_line_all = ["process", "call", "create"]
+
+[[rules]]
+rule_id = "sysmon-service-install"
+title = "SC creates a service"
+severity = "medium"
+description = "The Service Control utility was launched with the service creation command."
+event_ids = [1]
+technique_ids = ["T1543.003"]
+process_names = ["sc.exe"]
+command_line_regex = ['(?i)(?:^|\s)create(?:\s|$)']
+
+[[rules]]
+rule_id = "sysmon-startup-folder-write"
+title = "Executable written to a Startup folder"
+severity = "medium"
+description = "A file-create event targets a Startup programs folder."
+event_ids = [11]
+technique_ids = ["T1547.001"]
+raw_fields_contain = { TargetFilename = ["\\start menu\\programs\\startup\\"] }

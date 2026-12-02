@@ -19,6 +19,9 @@ dependencies = [
 attack-agent = "attack_agent.cli:main"
 
 [project.optional-dependencies]
+app = [
+    "streamlit>=1.35,<2",
+]
 dev = [
     "pytest>=8,<9",
     "ruff>=0.6,<1",

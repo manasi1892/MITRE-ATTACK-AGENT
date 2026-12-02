@@ -43,23 +43,38 @@ Labeled JSONL manifest --> evaluation runner --> Markdown metrics
 
 ## Status and limitations
 
-The end-to-end code, tests, and CLI are implemented. The supplied local sample
-contains 17 Sysmon JSON events and is useful for parser/detector smoke tests,
-but it has no analyst-provided ground-truth labels. **Evaluation performance
-is therefore not measured**, and the required benchmark of at least 10 labeled
-samples remains outstanding. Do not use the detector's own candidates as
-evaluation labels.
+The end-to-end pipeline, CLI, optional Streamlit dashboard, and tests are
+implemented. The local Sysmon JSON sample contains 17 events; the EVTX sample
+contains 4 records and has been smoke-tested through ingestion and deterministic
+analysis. Neither sample has analyst-provided ground-truth labels.
+**Evaluation performance is therefore not measured**, and the required
+benchmark of at least 10 labeled samples remains outstanding. Do not use the
+detector's own candidates as evaluation labels.
 
-No EVTX sample was provided, so EVTX parsing has not been validated against a
-real Sysmon EVTX file. The provided ATT&CK STIX bundle has no technique
-`x_mitre_detection` text; the project does not fabricate detection guidance.
-The 14 heuristic rules are a small prototype set, not a complete detection
-engine.
+The provided ATT&CK STIX bundle has no technique `x_mitre_detection` text; the
+project does not fabricate detection guidance. The 14 heuristic rules are a
+small prototype set, not a complete detection engine.
 
 ## Requirements and setup
 
 - Python 3.11+
 - Groq API key for LLM analysis (not required in deterministic-only mode)
+
+Install and launch the optional Streamlit dashboard:
+
+```sh
+python -m pip install -e ".[app]"
+streamlit run streamlit_app.py
+```
+
+The dashboard accepts Sysmon JSON, JSON Lines, NDJSON, and EVTX files up to
+50 MB. Deterministic mode is local and does not make an LLM request. Groq mode
+uses `GROQ_API_KEY` from the process environment and follows the same
+best-effort prompt redaction as the CLI. Uploaded files are processed through
+a temporary local file that is removed when analysis finishes. Streamlit keeps
+the upload in session memory until it is cleared or the session ends; use the
+sidebar's clear button when finished. Reports may still contain sensitive event
+data, so download and store them carefully.
 
 ```sh
 python3.11 -m venv .venv
@@ -86,6 +101,11 @@ index with:
 ```sh
 python -m attack_agent.knowledge
 ```
+
+The STIX bundle is a local snapshot and is not updated automatically. To use a
+new ATT&CK release, replace the bundle with the official updated Enterprise
+STIX file, then rerun the command above. The indexer detects a changed source
+fingerprint and rebuilds the ChromaDB collection.
 
 The knowledge layer extracts active Enterprise techniques, tactics,
 descriptions, platforms, URLs, and detection text when present. ChromaDB stores
@@ -238,6 +258,8 @@ tests/
 ├── integration/
 └── unit/
 ```
+
+The optional Streamlit dashboard is in the repository-root `streamlit_app.py`.
 
 ## Configuration
 

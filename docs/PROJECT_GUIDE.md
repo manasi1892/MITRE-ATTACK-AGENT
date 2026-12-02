@@ -57,6 +57,23 @@ From the project directory:
 source .venv/bin/activate
 ```
 
+For the browser dashboard, install the optional app dependency and run:
+
+```sh
+python -m pip install -e ".[app]"
+streamlit run streamlit_app.py
+```
+
+Upload a Sysmon JSON, JSON Lines, NDJSON, or EVTX file in the page. Choose
+deterministic local analysis to avoid model requests, or configure
+`GROQ_API_KEY` in the process environment and select Groq-assisted analysis.
+The dashboard displays mappings, rule matches, evidence, and downloads in JSON
+or readable text. The uploaded file is temporarily written for the existing
+pipeline and removed after analysis completes. Streamlit retains the uploaded
+content in the current session until it is cleared or that session ends.
+The dashboard uses the same local ATT&CK snapshot and environment settings as
+the CLI.
+
 Analyze a file using the LLM pipeline and write JSON (the default):
 
 ```sh
@@ -99,6 +116,11 @@ the Groq key/model, ATT&CK STIX path, ChromaDB path, and usage-log path.
 
 The default JSON output path is `findings.json`. `--output -` means standard
 output. `--format` can be `json` or `text`.
+
+The optional dashboard is implemented in `streamlit_app.py`. It calls the same
+`analyze_path()` pipeline as the CLI, then renders the structured
+`AnalysisReport` for interactive review. Its UI does not replace parsing,
+detection, or verification logic in the core package.
 
 ### 2. The pipeline loads and normalizes events
 
@@ -316,6 +338,7 @@ labeled samples are available, performance is not measured.
 | `src/attack_agent/knowledge/retrieval.py` | Builds, persists, and queries the ChromaDB technique index. |
 | `src/attack_agent/knowledge/__main__.py` | Builds or refreshes the local ATT&CK index from the configured STIX file. |
 | `src/attack_agent/knowledge/__init__.py` | Marks the knowledge package and exports its public interfaces. |
+| `streamlit_app.py` | Optional browser dashboard that reuses the analysis pipeline and renders reports. |
 | `src/attack_agent/eval/run.py` | Validates labeled manifests, runs samples, calculates metrics, and writes Markdown. |
 | `src/attack_agent/eval/__init__.py` | Exposes evaluation functions and report types. |
 
@@ -333,6 +356,7 @@ labeled samples are available, performance is not measured.
 | `tests/unit/test_agent.py` | Mocked Groq responses, retry behavior, verification, and usage totals; no live API requests. |
 | `tests/unit/test_pipeline.py` | End-to-end deterministic pipeline behavior. |
 | `tests/unit/test_cli.py` | CLI argument parsing and JSON/text output. |
+| `tests/unit/test_streamlit_app.py` | Upload size checks, temporary-file cleanup, and citation filename restoration. |
 | `tests/unit/test_usage.py` | Token-log privacy and record contents. |
 | `tests/unit/test_eval.py` | Evaluation manifest validation and metric calculations. |
 
@@ -340,7 +364,11 @@ labeled samples are available, performance is not measured.
 
 - The included Sysmon JSON is useful for smoke testing but is not a labeled
   benchmark. No evaluation performance claim should be made from it.
-- The EVTX parser has not been validated against a real Sysmon EVTX sample.
+- The included Sysmon EVTX has been smoke-tested with deterministic analysis,
+  but it is not labeled ground truth and does not establish detection accuracy.
+- The ATT&CK STIX bundle is a local snapshot and is not fetched or updated
+  automatically. Replace it with a newer official bundle and rerun
+  `python -m attack_agent.knowledge` to rebuild the local index.
 - The TOML rules are a small, explainable starter set, not a full detection
   product or a replacement for a SIEM.
 - The verifier checks IDs, candidate membership, and citation existence. It

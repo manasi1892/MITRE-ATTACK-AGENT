@@ -287,28 +287,70 @@ when the local index is built for the first time.
 
 ## Evaluation
 
-`src/attack_agent/eval/run.py` loads a JSON Lines manifest containing paths to
-sample logs and analyst-assigned expected technique IDs. It runs each sample
-through the same pipeline and compares predicted mapping IDs against the
-labels. It reports micro precision/recall/F1, exact-match accuracy, and
-per-technique confusion counts and metrics.
+`src/attack_agent/eval/run.py` loads a JSON Lines manifest where each row is
+one scenario: its log path, expected ATT&CK techniques, and (for detection
+evaluation) expected rule IDs. It compares detector matches with rule labels
+and ATT&CK mappings with technique labels as separate tracks. Both metrics
+include precision/recall/F1 and exact-match accuracy; the Markdown report also
+lists scenario-level false positives and false negatives.
 
-Example manifest:
+The current manifest is `data/eval/labels.jsonl`. It contains two synthetic
+scenarios: a 17-event Office/PowerShell chain and a five-event benign process
+baseline. The corresponding JSON files are under `data/eval/scenarios/`; these
+are copies of existing sample/test events so the manifest can run without the
+gitignored `data/sample/` directory.
+
+The manifest format is:
 
 ```jsonl
-{"file":"logs/incident-001.json","expected_techniques":["T1059.001"]}
-{"file":"logs/incident-002.json","expected_techniques":["T1053.005","T1059.001"]}
+{"scenario_id":"powershell-case","file":"scenarios/powershell.json","expected_detection_rule_ids":["sysmon-powershell-encoded-command"],"expected_techniques":["T1059.001"]}
+{"scenario_id":"benign-case","file":"scenarios/benign.json","expected_detection_rule_ids":[],"expected_techniques":[]}
 ```
 
-Run:
+`expected_techniques` is required but may be an empty array for an explicitly
+benign scenario. `expected_detection_rule_ids` may be omitted only for legacy
+mapping-only manifests; those rows do not contribute to detection metrics.
+Each file can be Sysmon JSON, JSONL, NDJSON, or EVTX. Labels must be assigned
+from analyst review or another ground-truth source, not generated from the
+agent's own predictions.
+
+Run the local deterministic baseline:
+
+```sh
+attack-agent evaluate --manifest data/eval/labels.jsonl \
+  --deterministic-only --output data/eval/results-deterministic.md
+```
+
+The latest deterministic run evaluated two scenarios, below the evaluator's
+10-scenario target. Results are:
+
+| Metric | Detection rules | ATT&CK mappings |
+|---|---:|---:|
+| TP / FP / FN | 5 / 0 / 0 | 4 / 0 / 3 |
+| Precision | 1.000 | 1.000 |
+| Recall | 1.000 | 0.571 |
+| F1 | 1.000 | 0.727 |
+| Exact-match accuracy | 1.000 | 0.500 |
+
+All five expected detection rules matched. The deterministic mapping missed
+T1027, T1033, and T1069.002. Full per-scenario output is in
+`data/eval/results-deterministic.md`. These values describe only this small
+synthetic dataset; they are not evidence of real-world detection accuracy.
+
+Run the default Groq-assisted pipeline or compare both modes explicitly. These
+commands may make API requests and incur costs:
 
 ```sh
 attack-agent evaluate --manifest data/eval/labels.jsonl --output eval-results.md
+attack-agent evaluate --manifest data/eval/labels.jsonl \
+  --compare-modes --output eval-results-comparison.md
 ```
 
-Labels must come from an analyst or other ground-truth source. The program
-does not infer labels from its own predictions. Until at least ten authentic
-labeled samples are available, performance is not measured.
+Detection rules run before the optional LLM step, so detection metrics should
+be identical across modes; ATT&CK mapping metrics may differ. The report flags
+runs with fewer than ten labeled scenarios and states that results describe
+only the supplied dataset. Synthetic scenarios do not establish real-world
+detection accuracy.
 
 ## File-by-file map
 
@@ -362,8 +404,9 @@ labeled samples are available, performance is not measured.
 
 ## Current project limitations
 
-- The included Sysmon JSON is useful for smoke testing but is not a labeled
-  benchmark. No evaluation performance claim should be made from it.
+- The evaluation set currently contains only two synthetic scenarios, below
+  the 10-scenario target. The reported metrics are a workflow check, not a
+  representative benchmark; do not make real-world accuracy claims from them.
 - The included Sysmon EVTX has been smoke-tested with deterministic analysis,
   but it is not labeled ground truth and does not establish detection accuracy.
 - The ATT&CK STIX bundle is a local snapshot and is not fetched or updated

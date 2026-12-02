@@ -78,10 +78,19 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path("eval-results.md"),
         help="write measured Markdown metrics here",
     )
-    evaluate.add_argument(
+    evaluation_mode = evaluate.add_mutually_exclusive_group()
+    evaluation_mode.add_argument(
         "--deterministic-only",
         action="store_true",
         help="evaluate the heuristic candidate baseline without Groq",
+    )
+    evaluation_mode.add_argument(
+        "--compare-modes",
+        action="store_true",
+        help=(
+            "evaluate deterministic-only and Groq-assisted modes; may make "
+            "Groq API requests and incur costs"
+        ),
     )
     evaluate.add_argument(
         "--usage-log",
@@ -121,6 +130,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             arguments.manifest,
             settings=settings,
             deterministic_only=arguments.deterministic_only,
+            compare_modes=arguments.compare_modes,
             analysis_runner=lambda path, **kwargs: analyze_path(
                 path,
                 usage_log_path=arguments.usage_log,

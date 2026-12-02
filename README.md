@@ -44,12 +44,12 @@ Labeled JSONL manifest --> evaluation runner --> Markdown metrics
 ## Status and limitations
 
 The end-to-end pipeline, CLI, optional Streamlit dashboard, and tests are
-implemented. The local Sysmon JSON sample contains 17 events; the EVTX sample
-contains 4 records and has been smoke-tested through ingestion and deterministic
-analysis. Neither sample has analyst-provided ground-truth labels.
-**Evaluation performance is therefore not measured**, and the required
-benchmark of at least 10 labeled samples remains outstanding. Do not use the
-detector's own candidates as evaluation labels.
+implemented. The evaluation set currently contains two synthetic scenarios:
+the 17-event Office/PowerShell chain and a five-event benign subset. The
+multi-scenario target of at least 10 labeled scenarios is not met. The small
+synthetic evaluation below is a workflow check, not evidence of real-world
+detection accuracy. Do not use the detector's own candidates as evaluation
+labels.
 
 The provided ATT&CK STIX bundle has no technique `x_mitre_detection` text; the
 project does not fabricate detection guidance. The 14 heuristic rules are a
@@ -191,33 +191,73 @@ evaluation result.
 
 ## Evaluation
 
-Provide one JSON object per line in a manifest. Paths are relative to the
-manifest, and each sample must have analyst-assigned ATT&CK labels:
+The first small dataset is in `data/eval/labels.jsonl`, with scenario files
+under `data/eval/scenarios/`. It uses copies of the existing synthetic sample
+and benign events already exercised by the unit tests, so it remains runnable
+without files from the gitignored `data/sample/` directory. Add one JSON object
+per line to a manifest; paths are relative to that manifest. Include expected
+detection rule IDs and ATT&CK techniques:
 
 ```jsonl
-{"file":"logs/incident-001.json","expected_techniques":["T1059.001"]}
-{"file":"logs/incident-002.json","expected_techniques":["T1053.005","T1059.001"]}
+{"scenario_id":"powershell-case","file":"scenarios/powershell.json","expected_detection_rule_ids":["sysmon-powershell-encoded-command"],"expected_techniques":["T1059.001"]}
+{"scenario_id":"benign-case","file":"scenarios/benign.json","expected_detection_rule_ids":[],"expected_techniques":[]}
 ```
 
-Run the evaluation against the LLM pipeline or the heuristic-only baseline:
+The example rows describe the manifest format only; those scenario files and
+labels are not included benchmark results. Empty arrays are explicit labels
+(for example, a benign case). A missing `expected_techniques` field is invalid.
+For older mapping-only manifests, `expected_detection_rule_ids` may be omitted;
+detection metrics are then reported only for scenarios that have rule labels.
+Rule-level detection metrics compare expected rule IDs with detector matches;
+they are distinct from ATT&CK mapping metrics. When using JSONL as a scenario
+file, keep it under a supported `.jsonl` or `.ndjson` extension.
+
+Run the evaluation using the default Groq-assisted pipeline or the local
+deterministic baseline:
 
 ```sh
 attack-agent evaluate --manifest data/eval/labels.jsonl --output eval-results.md
 attack-agent evaluate --manifest data/eval/labels.jsonl \
-  --deterministic-only --output eval-results-heuristic.md
+  --deterministic-only --output eval-results.md
 ```
 
-The report includes multilabel micro precision/recall/F1, exact-match
-accuracy, and per-technique TP/FP/FN/TN, precision, recall, and accuracy.
-Runs with fewer than 10 samples are explicitly flagged; evaluation does not
-create or infer labels.
+The checked-in synthetic labels were evaluated in deterministic-only mode.
+Current results:
 
-| Evaluation status | Labeled samples | Precision | Recall | Exact-match accuracy |
-|---|---:|---:|---:|---:|
-| Not measured (no labeled samples supplied) | 0 | — | — | — |
+| Metric | Detection rules | ATT&CK mappings |
+|---|---:|---:|
+| Scenarios | 2 | 2 |
+| TP / FP / FN | 5 / 0 / 0 | 4 / 0 / 3 |
+| Precision | 1.000 | 1.000 |
+| Recall | 1.000 | 0.571 |
+| F1 | 1.000 | 0.727 |
+| Exact-match accuracy | 1.000 | 0.500 |
 
-Keep evaluation data under `data/`; sample logs and the local ATT&CK data are
-excluded from git by `.gitignore`.
+The deterministic rules matched all five expected rule IDs. Mapping missed
+T1027, T1033, and T1069.002; this result is reported as-is rather than hidden
+by changing labels or rules. These values describe only these two synthetic
+scenarios and must not be presented as real-world accuracy.
+
+Compare both modes with an explicit opt-in. This runs the Groq-assisted mode
+and may make API requests or incur costs:
+
+```sh
+attack-agent evaluate --manifest data/eval/labels.jsonl \
+  --compare-modes --output eval-results-comparison.md
+```
+
+Markdown reports separate detection-rule and ATT&CK-mapping precision,
+recall, F1, and exact-match accuracy; include aggregate FP/FN counts,
+per-scenario predictions and FP/FN labels, and per-technique mapping metrics.
+Detection rules run before the optional LLM step, so detection metrics should
+be identical across the two modes; the selected ATT&CK mappings may differ.
+Runs with fewer than 10 scenarios are explicitly flagged. The evaluator does
+not create or infer labels. Metrics describe only the supplied labeled
+scenarios and do not establish real-world accuracy.
+
+The original sample logs and local ATT&CK data are excluded from git by
+`.gitignore`; the small evaluation copies under `data/eval/scenarios/` are
+included so the manifest can run from a clone.
 
 ## Data handling and cost
 

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+import attack_agent.cli as cli_module
 from attack_agent.cli import build_parser, main
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -17,10 +18,66 @@ def test_usage_log_cli_option_defaults_to_environment_configuration() -> None:
 
     analyze_args = parser.parse_args(["analyze", "input.json"])
     evaluate_args = parser.parse_args(["evaluate", "--manifest", "labels.jsonl"])
+    comparison_args = parser.parse_args(
+        ["evaluate", "--manifest", "labels.jsonl", "--compare-modes"]
+    )
 
     assert analyze_args.usage_log is None
     assert evaluate_args.usage_log is None
+    assert evaluate_args.compare_modes is False
+    assert comparison_args.compare_modes is True
     assert analyze_args.format == "json"
+
+
+def test_evaluate_cli_analysis_modes_are_mutually_exclusive() -> None:
+    parser = build_parser()
+
+    with pytest.raises(SystemExit):
+        parser.parse_args(
+            [
+                "evaluate",
+                "--manifest",
+                "labels.jsonl",
+                "--deterministic-only",
+                "--compare-modes",
+            ]
+        )
+
+
+def test_evaluate_cli_forwards_compare_modes_without_running_groq(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_evaluate_manifest(*_args: object, **kwargs: object) -> object:
+        captured.update(kwargs)
+        return type(
+            "FakeComparisonReport",
+            (),
+            {"samples_evaluated": 1, "meets_minimum_samples": False},
+        )()
+
+    monkeypatch.setattr(cli_module, "evaluate_manifest", fake_evaluate_manifest)
+    monkeypatch.setattr(cli_module, "write_report", lambda *_args: None)
+    output_path = tmp_path / "comparison.md"
+
+    exit_code = main(
+        [
+            "evaluate",
+            "--manifest",
+            "labels.jsonl",
+            "--compare-modes",
+            "--output",
+            str(output_path),
+        ]
+    )
+
+    assert exit_code == 0
+    assert captured["compare_modes"] is True
+    assert captured["deterministic_only"] is False
+    assert "Evaluated 1 labeled samples" in capsys.readouterr().out
 
 
 @pytest.mark.skipif(
